@@ -270,7 +270,10 @@ export function createApp(customLocalDbPath?: string) {
   let dbPromise: Promise<DbClient> | null = null;
   const getDb = (): Promise<DbClient> => {
     if (!dbPromise) {
-      dbPromise = openDatabase(customLocalDbPath);
+      dbPromise = openDatabase(customLocalDbPath).catch((err) => {
+        dbPromise = null;
+        throw err;
+      });
     }
     return dbPromise;
   };

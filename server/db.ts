@@ -259,10 +259,25 @@ async function createLocalSqliteClient(dbPath: string): Promise<DbClient> {
   return client;
 }
 
+function sanitizeEnvValue(raw: string | undefined, keyName: string): string | undefined {
+  if (!raw) return undefined;
+  let val = raw.trim();
+  if (val.startsWith(`${keyName}=`)) {
+    val = val.slice(keyName.length + 1).trim();
+  }
+  if (
+    (val.startsWith('"') && val.endsWith('"')) ||
+    (val.startsWith("'") && val.endsWith("'"))
+  ) {
+    val = val.slice(1, -1).trim();
+  }
+  return val || undefined;
+}
+
 export async function openDatabase(customLocalPath?: string): Promise<DbClient> {
   ensureEnvLoaded();
-  const tursoUrl = process.env.TURSO_DATABASE_URL?.trim();
-  const tursoToken = process.env.TURSO_AUTH_TOKEN?.trim();
+  const tursoUrl = sanitizeEnvValue(process.env.TURSO_DATABASE_URL, 'TURSO_DATABASE_URL');
+  const tursoToken = sanitizeEnvValue(process.env.TURSO_AUTH_TOKEN, 'TURSO_AUTH_TOKEN');
 
   if (process.env.VERCEL && !tursoUrl && !customLocalPath) {
     throw new Error(
