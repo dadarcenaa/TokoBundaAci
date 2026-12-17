@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import {
   clearSessionCookie,
@@ -11,8 +12,8 @@ import {
   setSessionCookie,
   verifyPassword,
   type AuthenticatedRequest,
-} from './auth.ts';
-import { INITIAL_SETTINGS, openDatabase, type DbClient } from './db.ts';
+} from './auth.js';
+import { INITIAL_SETTINGS, openDatabase, type DbClient } from './db.js';
 import type {
   CartItem,
   CashExpense,
@@ -26,7 +27,7 @@ import type {
   StoreSettings,
   Transaction,
   TransactionItem,
-} from '../src/types.ts';
+} from '../src/types.js';
 
 function genId(prefix: string): string {
   return `${prefix}-${randomUUID().slice(0, 8)}`;
@@ -1326,8 +1327,9 @@ export function createApp(customLocalDbPath?: string) {
 }
 
 // Start standalone HTTP server when executed directly
+const currentFilePath = fileURLToPath(import.meta.url);
 const isMain =
-  process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename);
+  process.argv[1] && resolve(process.argv[1]) === resolve(currentFilePath);
 if (isMain) {
   const port = Number(process.env.PORT ?? 3001);
   const { app, getDb } = createApp();

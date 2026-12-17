@@ -1,6 +1,6 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
-import type { DbClient } from './db.ts';
+import type { DbClient } from './db.js';
 
 export const SESSION_COOKIE_NAME = 'bunda_aci_session';
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 hari

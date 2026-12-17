@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { createClient, type Client, type InValue, type Transaction as LibsqlTx } from '@libsql/client/web';
-import { hashPassword } from './auth.ts';
-import type { Product, StoreSettings } from '../src/types.ts';
+import { hashPassword } from './auth.js';
+import type { Product, StoreSettings } from '../src/types.js';
 
 let envLoaded = false;
 function ensureEnvLoaded(): void {
@@ -202,7 +202,10 @@ function createTursoClient(url: string, authToken?: string): DbClient {
 }
 
 async function createLocalSqliteClient(dbPath: string): Promise<DbClient> {
-  const { DatabaseSync } = await import('node:sqlite');
+  const sqliteBuiltin = ['node', 'sqlite'].join(':');
+  const { DatabaseSync } = (await import(
+    /* @vite-ignore */ sqliteBuiltin
+  )) as typeof import('node:sqlite');
   mkdirSync(dirname(dbPath), { recursive: true });
   const sqlite = new DatabaseSync(dbPath);
   sqlite.exec('PRAGMA journal_mode = WAL;');
@@ -260,6 +263,12 @@ export async function openDatabase(customLocalPath?: string): Promise<DbClient> 
   ensureEnvLoaded();
   const tursoUrl = process.env.TURSO_DATABASE_URL?.trim();
   const tursoToken = process.env.TURSO_AUTH_TOKEN?.trim();
+
+  if (process.env.VERCEL && !tursoUrl && !customLocalPath) {
+    throw new Error(
+      'TURSO_DATABASE_URL belum diatur di Environment Variables Vercel.'
+    );
+  }
 
   const db =
     tursoUrl && !customLocalPath
