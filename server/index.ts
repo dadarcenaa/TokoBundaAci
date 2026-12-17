@@ -266,11 +266,11 @@ function recordLoginFailure(ip: string): void {
   }
 }
 
-export function createApp(customLocalDbPath?: string) {
+export function createApp() {
   let dbPromise: Promise<DbClient> | null = null;
   const getDb = (): Promise<DbClient> => {
     if (!dbPromise) {
-      dbPromise = openDatabase(customLocalDbPath).catch((err) => {
+      dbPromise = openDatabase().catch((err) => {
         dbPromise = null;
         throw err;
       });

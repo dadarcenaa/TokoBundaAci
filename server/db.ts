@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { createClient, type Client, type InValue, type Transaction as LibsqlTx } from '@libsql/client/web';
 import { hashPassword } from './auth.js';
 import type { Product, StoreSettings } from '../src/types.js';
@@ -19,11 +19,6 @@ function ensureEnvLoaded(): void {
   }
 }
 
-export const DEFAULT_DB_PATH = resolve(
-  process.cwd(),
-  process.env.DB_PATH || 'data/pos_bunda_aci.sqlite'
-);
-
 export const INITIAL_SETTINGS: StoreSettings = {
   storeName: 'Toko Sepatu & Sendal Bunda Aci',
   tagline: 'Nyaman Melangkah, Harga Bersahabat',
@@ -38,7 +33,7 @@ export const INITIAL_SETTINGS: StoreSettings = {
 export type SqlParam = string | number | null;
 
 export interface DbClient {
-  mode: 'local-sqlite' | 'turso-cloud';
+  mode: 'turso-cloud';
   get<T = Record<string, unknown>>(sql: string, params?: SqlParam[]): Promise<T | undefined>;
   all<T = Record<string, unknown>>(sql: string, params?: SqlParam[]): Promise<T[]>;
   run(sql: string, params?: SqlParam[]): Promise<{ changes: number }>;
@@ -201,64 +196,6 @@ function createTursoClient(url: string, authToken?: string): DbClient {
   };
 }
 
-async function createLocalSqliteClient(dbPath: string): Promise<DbClient> {
-  const sqliteBuiltin = ['node', 'sqlite'].join(':');
-  const { DatabaseSync } = (await import(
-    /* @vite-ignore */ sqliteBuiltin
-  )) as typeof import('node:sqlite');
-  mkdirSync(dirname(dbPath), { recursive: true });
-  const sqlite = new DatabaseSync(dbPath);
-  sqlite.exec('PRAGMA journal_mode = WAL;');
-  sqlite.exec('PRAGMA foreign_keys = ON;');
-
-  let txQueue = Promise.resolve();
-
-  const client: DbClient = {
-    mode: 'local-sqlite',
-    async get<T>(sql: string, params: SqlParam[] = []): Promise<T | undefined> {
-      return sqlite.prepare(sql).get(...params) as T | undefined;
-    },
-    async all<T>(sql: string, params: SqlParam[] = []): Promise<T[]> {
-      return sqlite.prepare(sql).all(...params) as T[];
-    },
-    async run(sql: string, params: SqlParam[] = []): Promise<{ changes: number }> {
-      const info = sqlite.prepare(sql).run(...params);
-      return { changes: Number(info.changes ?? 0) };
-    },
-    async exec(sql: string): Promise<void> {
-      sqlite.exec(sql);
-    },
-    async transaction<T>(fn: (tx: DbClient) => Promise<T>): Promise<T> {
-      const runTx = async () => {
-        sqlite.exec('BEGIN');
-        try {
-          const result = await fn(client);
-          sqlite.exec('COMMIT');
-          return result;
-        } catch (err) {
-          try {
-            sqlite.exec('ROLLBACK');
-          } catch {
-            // Ignore
-          }
-          throw err;
-        }
-      };
-      const next = txQueue.then(runTx, runTx);
-      txQueue = next.then(
-        () => undefined,
-        () => undefined
-      );
-      return next;
-    },
-    async close(): Promise<void> {
-      sqlite.close();
-    },
-  };
-
-  return client;
-}
-
 function sanitizeEnvValue(raw: string | undefined, keyName: string): string | undefined {
   if (!raw) return undefined;
   let val = raw.trim();
@@ -274,21 +211,18 @@ function sanitizeEnvValue(raw: string | undefined, keyName: string): string | un
   return val || undefined;
 }
 
-export async function openDatabase(customLocalPath?: string): Promise<DbClient> {
+export async function openDatabase(): Promise<DbClient> {
   ensureEnvLoaded();
   const tursoUrl = sanitizeEnvValue(process.env.TURSO_DATABASE_URL, 'TURSO_DATABASE_URL');
   const tursoToken = sanitizeEnvValue(process.env.TURSO_AUTH_TOKEN, 'TURSO_AUTH_TOKEN');
 
-  if (process.env.VERCEL && !tursoUrl && !customLocalPath) {
+  if (!tursoUrl || !tursoToken) {
     throw new Error(
-      'TURSO_DATABASE_URL belum diatur di Environment Variables Vercel.'
+      'TURSO_DATABASE_URL dan TURSO_AUTH_TOKEN wajib diisi di .env atau Environment Variables Vercel.'
     );
   }
 
-  const db =
-    tursoUrl && !customLocalPath
-      ? createTursoClient(tursoUrl, tursoToken)
-      : await createLocalSqliteClient(customLocalPath ?? DEFAULT_DB_PATH);
+  const db = createTursoClient(tursoUrl, tursoToken);
 
   for (const stmt of SCHEMA_STATEMENTS) {
     await db.run(stmt);

@@ -332,13 +332,13 @@ export function SettingsView({
         </div>
       </section>
 
-      {/* Backup & Restore Database SQLite */}
+      {/* Backup & Restore Database Turso */}
       <section className="card" style={{ padding: '1.15rem' }} aria-label="Cadangan Database">
         <h2 style={{ margin: '0 0 0.4rem', fontSize: '1.05rem' }}>
-          Cadangan Database SQLite (Backup &amp; Restore)
+          Cadangan Database Turso Cloud (Backup &amp; Restore)
         </h2>
         <p style={{ margin: '0 0 0.85rem', fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-          Seluruh data tersimpan permanen di file database SQLite server lokal (<code>data/pos_bunda_aci.sqlite</code>).
+          Seluruh data tersimpan permanen di database <strong>Turso Cloud</strong> sehingga aman diakses dari laptop maupun perangkat toko lainnya.
           Anda juga dapat mengunduh atau memulihkan salinan JSON kapan saja.
         </p>
         <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
