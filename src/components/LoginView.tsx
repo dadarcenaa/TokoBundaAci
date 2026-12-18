@@ -125,9 +125,6 @@ export function LoginView({ onLogin }: LoginViewProps) {
           <div>
             Pemilik (Owner): <code>bundaaci</code> / <code>bundaaci123</code>
           </div>
-          <div>
-            Admin Toko: <code>admin</code> / <code>admin123</code>
-          </div>
           <div style={{ marginTop: '0.2rem', color: 'var(--text-muted)' }}>
             Username &amp; password dapat diubah di menu <strong>Pengaturan</strong>.
           </div>
