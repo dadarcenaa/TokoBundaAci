@@ -1,8 +1,11 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useId, useMemo, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   ArrowUpDown,
   Edit3,
+  Eye,
+  EyeOff,
+  Lock,
   Plus,
   Search,
   Trash2,
@@ -14,6 +17,7 @@ import {
   type SizeStockMap,
   type StockAdjustment,
   type StoreSettings,
+  type UserRole,
 } from '../types';
 import {
   formatDateTime,
@@ -25,20 +29,28 @@ import {
 import { Modal } from './Modal';
 
 interface InventoryViewProps {
+  userRole: UserRole;
   products: Product[];
   adjustments: StockAdjustment[];
   settings: StoreSettings;
   onUpsertProduct: (
-    draft: Omit<Product, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }
+    draft: Omit<Product, 'id' | 'createdAt' | 'updatedAt'> & { id?: string },
+    password: string
   ) => Promise<{ ok: true } | { ok: false; error: string }>;
-  onDeleteProduct: (productId: string) => Promise<void>;
-  onClearSampleProducts: () => Promise<void>;
+  onDeleteProduct: (
+    productId: string,
+    password: string
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
+  onClearSampleProducts: (
+    password: string
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
   onAdjustStock: (
     productId: string,
     size: string,
     delta: number,
-    reason: string
-  ) => Promise<void>;
+    reason: string,
+    password: string
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
   onNotify: (msg: string) => void;
 }
 
@@ -72,7 +84,63 @@ const emptyForm = (): ProductFormState => ({
   sizes: { '36': 2, '37': 3, '38': 3, '39': 2, '40': 2 },
 });
 
+interface OwnerPasswordFieldProps {
+  value: string;
+  onChange: (next: string) => void;
+  label?: string;
+  autoFocus?: boolean;
+}
+
+function OwnerPasswordField({
+  value,
+  onChange,
+  label = 'Password Pemilik (Verifikasi Modifikasi Stok) *',
+  autoFocus = false,
+}: OwnerPasswordFieldProps) {
+  const inputId = useId();
+  const [visible, setVisible] = useState(false);
+
+  return (
+    <div className="field">
+      <label htmlFor={inputId}>{label}</label>
+      <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+        <input
+          id={inputId}
+          type={visible ? 'text' : 'password'}
+          required
+          autoFocus={autoFocus}
+          autoComplete="current-password"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder="Masukkan password pemilik toko"
+          style={{ width: '100%', paddingInlineEnd: '3rem' }}
+        />
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          aria-pressed={visible}
+          aria-label={visible ? 'Sembunyikan password' : 'Tampilkan password'}
+          onClick={() => setVisible((v) => !v)}
+          style={{
+            position: 'absolute',
+            insetInlineEnd: '0.3rem',
+            minHeight: '36px',
+            paddingInline: '0.5rem',
+          }}
+        >
+          {visible ? (
+            <EyeOff size={18} aria-hidden="true" />
+          ) : (
+            <Eye size={18} aria-hidden="true" />
+          )}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function InventoryView({
+  userRole,
   products,
   adjustments,
   settings,
@@ -82,22 +150,40 @@ export function InventoryView({
   onAdjustStock,
   onNotify,
 }: InventoryViewProps) {
+  const isOwner = userRole === 'owner';
+
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'Semua' | ProductCategory>('Semua');
   const [stockFilter, setStockFilter] = useState<'Semua' | 'Menipis' | 'Habis'>('Semua');
 
+  // Create / Edit Product Modal
   const [formModalOpen, setFormModalOpen] = useState(false);
   const [formState, setFormState] = useState<ProductFormState>(emptyForm);
   const [newSizeLabel, setNewSizeLabel] = useState('');
+  const [formPassword, setFormPassword] = useState('');
+  const [formSaving, setFormSaving] = useState(false);
   const [formError, setFormError] = useState('');
 
+  // Quick Stock Adjustment Modal
   const [adjustTarget, setAdjustTarget] = useState<Product | null>(null);
   const [adjustSize, setAdjustSize] = useState('');
   const [adjustDelta, setAdjustDelta] = useState('1');
   const [adjustReason, setAdjustReason] = useState('Restok Supplier');
+  const [adjustPassword, setAdjustPassword] = useState('');
+  const [adjustSaving, setAdjustSaving] = useState(false);
+  const [adjustError, setAdjustError] = useState('');
 
+  // Delete Product Modal
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteSaving, setDeleteSaving] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+
+  // Clear Sample Catalog Modal
   const [clearAllOpen, setClearAllOpen] = useState(false);
+  const [clearPassword, setClearPassword] = useState('');
+  const [clearSaving, setClearSaving] = useState(false);
+  const [clearError, setClearError] = useState('');
 
   const summary = useMemo(() => {
     let totalPairs = 0;
@@ -145,13 +231,16 @@ export function InventoryView({
   }, [products, searchQuery, categoryFilter, stockFilter, settings.lowStockThreshold]);
 
   const openCreateModal = () => {
+    if (!isOwner) return;
     setFormState(emptyForm());
     setNewSizeLabel('');
+    setFormPassword('');
     setFormError('');
     setFormModalOpen(true);
   };
 
   const openEditModal = (product: Product) => {
+    if (!isOwner) return;
     setFormState({
       id: product.id,
       sku: product.sku,
@@ -164,6 +253,7 @@ export function InventoryView({
       sizes: { ...product.sizes },
     });
     setNewSizeLabel('');
+    setFormPassword('');
     setFormError('');
     setFormModalOpen(true);
   };
@@ -218,18 +308,27 @@ export function InventoryView({
       setFormError('Minimal harus ada 1 ukuran produk.');
       return;
     }
+    if (!formPassword) {
+      setFormError('Password pemilik wajib diisi untuk menyimpan perubahan stok & produk.');
+      return;
+    }
 
-    const res = await onUpsertProduct({
-      id: formState.id,
-      sku,
-      name,
-      brand: formState.brand.trim() || 'Bunda Aci Collection',
-      category: formState.category,
-      color: formState.color.trim() || '-',
-      costPrice: cost,
-      sellPrice: sell,
-      sizes: formState.sizes,
-    });
+    setFormSaving(true);
+    const res = await onUpsertProduct(
+      {
+        id: formState.id,
+        sku,
+        name,
+        brand: formState.brand.trim() || 'Bunda Aci Collection',
+        category: formState.category,
+        color: formState.color.trim() || '-',
+        costPrice: cost,
+        sellPrice: sell,
+        sizes: formState.sizes,
+      },
+      formPassword
+    );
+    setFormSaving(false);
 
     if (!res.ok) {
       setFormError(res.error);
@@ -237,6 +336,7 @@ export function InventoryView({
     }
 
     setFormModalOpen(false);
+    setFormPassword('');
     onNotify(
       formState.id
         ? `Produk "${name}" berhasil diperbarui.`
@@ -245,24 +345,102 @@ export function InventoryView({
   };
 
   const openAdjustModal = (product: Product) => {
+    if (!isOwner) return;
     const keys = sortSizes(Object.keys(product.sizes));
     setAdjustTarget(product);
     setAdjustSize(keys[0] ?? 'All Size');
     setAdjustDelta('2');
     setAdjustReason('Restok Supplier');
+    setAdjustPassword('');
+    setAdjustError('');
   };
 
   const handleConfirmAdjust = async (e: FormEvent) => {
     e.preventDefault();
     if (!adjustTarget || !adjustSize) return;
     const delta = parseInt(adjustDelta, 10);
-    if (Number.isNaN(delta) || delta === 0) return;
+    if (Number.isNaN(delta) || delta === 0) {
+      setAdjustError('Jumlah perubahan stok tidak boleh 0.');
+      return;
+    }
+    if (!adjustPassword) {
+      setAdjustError('Password pemilik wajib diisi untuk memodifikasi stok.');
+      return;
+    }
 
-    await onAdjustStock(adjustTarget.id, adjustSize, delta, adjustReason);
+    setAdjustError('');
+    setAdjustSaving(true);
+    const res = await onAdjustStock(
+      adjustTarget.id,
+      adjustSize,
+      delta,
+      adjustReason,
+      adjustPassword
+    );
+    setAdjustSaving(false);
+
+    if (!res.ok) {
+      setAdjustError(res.error);
+      return;
+    }
+
     onNotify(
       `Stok ${adjustTarget.name} ukuran ${adjustSize} disesuaikan (${delta > 0 ? `+${delta}` : delta}).`
     );
     setAdjustTarget(null);
+    setAdjustPassword('');
+  };
+
+  const openDeleteModal = (product: Product) => {
+    if (!isOwner) return;
+    setDeleteTarget(product);
+    setDeletePassword('');
+    setDeleteError('');
+  };
+
+  const handleConfirmDelete = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!deleteTarget) return;
+    if (!deletePassword) {
+      setDeleteError('Password pemilik wajib diisi untuk menghapus produk.');
+      return;
+    }
+
+    setDeleteError('');
+    setDeleteSaving(true);
+    const res = await onDeleteProduct(deleteTarget.id, deletePassword);
+    setDeleteSaving(false);
+
+    if (!res.ok) {
+      setDeleteError(res.error);
+      return;
+    }
+
+    onNotify(`Produk "${deleteTarget.name}" dihapus.`);
+    setDeleteTarget(null);
+    setDeletePassword('');
+  };
+
+  const handleConfirmClearAll = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!clearPassword) {
+      setClearError('Password pemilik wajib diisi untuk mengosongkan katalog.');
+      return;
+    }
+
+    setClearError('');
+    setClearSaving(true);
+    const res = await onClearSampleProducts(clearPassword);
+    setClearSaving(false);
+
+    if (!res.ok) {
+      setClearError(res.error);
+      return;
+    }
+
+    setClearAllOpen(false);
+    setClearPassword('');
+    onNotify('Semua produk di katalog telah dikosongkan.');
   };
 
   return (
@@ -274,22 +452,51 @@ export function InventoryView({
             Kelola model sepatu/sendal, harga modal, harga jual, dan stok tiap ukuran.
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-          {products.length > 0 ? (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => setClearAllOpen(true)}
-            >
-              Kosongkan Katalog Contoh
+        {isOwner ? (
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            {products.length > 0 ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setClearPassword('');
+                  setClearError('');
+                  setClearAllOpen(true);
+                }}
+              >
+                Kosongkan Katalog Contoh
+              </button>
+            ) : null}
+            <button type="button" className="btn btn-primary" onClick={openCreateModal}>
+              <Plus size={18} aria-hidden="true" />
+              Tambah Produk Baru
             </button>
-          ) : null}
-          <button type="button" className="btn btn-primary" onClick={openCreateModal}>
-            <Plus size={18} aria-hidden="true" />
-            Tambah Produk Baru
-          </button>
-        </div>
+          </div>
+        ) : null}
       </div>
+
+      {!isOwner ? (
+        <div
+          className="card"
+          role="status"
+          style={{
+            padding: '0.85rem 1rem',
+            marginBottom: '1rem',
+            borderColor: 'var(--info)',
+            backgroundColor: 'var(--info-soft)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.6rem',
+            fontSize: '0.9rem',
+            fontWeight: 600,
+          }}
+        >
+          <Lock size={18} style={{ color: 'var(--info)', flexShrink: 0 }} aria-hidden="true" />
+          <span>
+            Mode Lihat Saja (Admin): Hanya <strong>Pemilik Toko (Owner)</strong> yang dapat menambah, mengedit, menyesuaikan, atau menghapus stok &amp; produk.
+          </span>
+        </div>
+      ) : null}
 
       {/* KPI Ringkasan Stok */}
       <div className="kpi-grid">
@@ -391,13 +598,13 @@ export function InventoryView({
               <th scope="col">Harga Jual</th>
               <th scope="col">Rincian Stok per Ukuran</th>
               <th scope="col">Total</th>
-              <th scope="col">Aksi</th>
+              {isOwner ? <th scope="col">Aksi</th> : null}
             </tr>
           </thead>
           <tbody>
             {filteredProducts.length === 0 ? (
               <tr>
-                <td colSpan={7} style={{ textAlign: 'center', padding: '2rem' }}>
+                <td colSpan={isOwner ? 7 : 6} style={{ textAlign: 'center', padding: '2rem' }}>
                   Tidak ada produk yang cocok dengan filter.
                 </td>
               </tr>
@@ -457,37 +664,39 @@ export function InventoryView({
                         {total} psg
                       </span>
                     </td>
-                    <td data-label="Aksi">
-                      <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          onClick={() => openAdjustModal(p)}
-                          aria-label={`Sesuaikan stok ${p.name}`}
-                        >
-                          <ArrowUpDown size={14} aria-hidden="true" />
-                          Stok
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          onClick={() => openEditModal(p)}
-                          aria-label={`Edit ${p.name}`}
-                        >
-                          <Edit3 size={14} aria-hidden="true" />
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-ghost"
-                          onClick={() => setDeleteTarget(p)}
-                          aria-label={`Hapus ${p.name}`}
-                          style={{ color: 'var(--danger)' }}
-                        >
-                          <Trash2 size={14} aria-hidden="true" />
-                        </button>
-                      </div>
-                    </td>
+                    {isOwner ? (
+                      <td data-label="Aksi">
+                        <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => openAdjustModal(p)}
+                            aria-label={`Sesuaikan stok ${p.name}`}
+                          >
+                            <ArrowUpDown size={14} aria-hidden="true" />
+                            Stok
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={() => openEditModal(p)}
+                            aria-label={`Edit ${p.name}`}
+                          >
+                            <Edit3 size={14} aria-hidden="true" />
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost"
+                            onClick={() => openDeleteModal(p)}
+                            aria-label={`Hapus ${p.name}`}
+                            style={{ color: 'var(--danger)' }}
+                          >
+                            <Trash2 size={14} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </td>
+                    ) : null}
                   </tr>
                 );
               })
@@ -526,7 +735,7 @@ export function InventoryView({
         </section>
       ) : null}
 
-      {/* Modal Tambah / Edit Produk */}
+      {/* Modal Tambah / Edit Produk (Owner Only + Password Verification) */}
       <Modal
         open={formModalOpen}
         onClose={() => setFormModalOpen(false)}
@@ -741,6 +950,14 @@ export function InventoryView({
             </div>
           </fieldset>
 
+          <OwnerPasswordField
+            value={formPassword}
+            onChange={(val) => {
+              setFormPassword(val);
+              setFormError('');
+            }}
+          />
+
           {formError ? (
             <div role="alert" className="field-error">
               {formError}
@@ -748,17 +965,23 @@ export function InventoryView({
           ) : null}
 
           <div className="dialog-footer" style={{ paddingInline: 0, paddingBottom: 0 }}>
-            <button type="button" className="btn" onClick={() => setFormModalOpen(false)}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setFormModalOpen(false)}
+              disabled={formSaving}
+            >
               Batal
             </button>
-            <button type="submit" className="btn btn-primary">
-              Simpan Produk
+            <button type="submit" className="btn btn-primary" disabled={formSaving}>
+              <Lock size={15} aria-hidden="true" />
+              {formSaving ? 'Memverifikasi...' : 'Verifikasi & Simpan Produk'}
             </button>
           </div>
         </form>
       </Modal>
 
-      {/* Modal Penyesuaian Stok Cepat */}
+      {/* Modal Penyesuaian Stok Cepat (Owner Only + Password Verification) */}
       <Modal
         open={Boolean(adjustTarget)}
         onClose={() => setAdjustTarget(null)}
@@ -790,7 +1013,10 @@ export function InventoryView({
                 type="number"
                 required
                 value={adjustDelta}
-                onChange={(e) => setAdjustDelta(e.target.value)}
+                onChange={(e) => {
+                  setAdjustDelta(e.target.value);
+                  setAdjustError('');
+                }}
               />
             </div>
 
@@ -808,26 +1034,46 @@ export function InventoryView({
               </select>
             </div>
 
+            <OwnerPasswordField
+              value={adjustPassword}
+              onChange={(val) => {
+                setAdjustPassword(val);
+                setAdjustError('');
+              }}
+            />
+
+            {adjustError ? (
+              <div role="alert" className="field-error">
+                {adjustError}
+              </div>
+            ) : null}
+
             <div className="dialog-footer" style={{ paddingInline: 0, paddingBottom: 0 }}>
-              <button type="button" className="btn" onClick={() => setAdjustTarget(null)}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setAdjustTarget(null)}
+                disabled={adjustSaving}
+              >
                 Batal
               </button>
-              <button type="submit" className="btn btn-primary">
-                Simpan Stok
+              <button type="submit" className="btn btn-primary" disabled={adjustSaving}>
+                <Lock size={15} aria-hidden="true" />
+                {adjustSaving ? 'Memverifikasi...' : 'Verifikasi & Simpan Stok'}
               </button>
             </div>
           </form>
         ) : null}
       </Modal>
 
-      {/* Modal Konfirmasi Hapus Produk */}
+      {/* Modal Konfirmasi Hapus Produk (Owner Only + Password Verification) */}
       <Modal
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        title="Hapus Produk?"
+        title="Verifikasi Password untuk Hapus Produk"
       >
         {deleteTarget ? (
-          <>
+          <form onSubmit={handleConfirmDelete} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
             <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-start' }}>
               <AlertTriangle size={24} style={{ color: 'var(--danger)', flexShrink: 0 }} aria-hidden="true" />
               <p style={{ margin: 0 }}>
@@ -835,52 +1081,84 @@ export function InventoryView({
                 Riwayat transaksi lama tetap tersimpan aman.
               </p>
             </div>
+
+            <OwnerPasswordField
+              value={deletePassword}
+              autoFocus
+              label="Password Pemilik Toko *"
+              onChange={(val) => {
+                setDeletePassword(val);
+                setDeleteError('');
+              }}
+            />
+
+            {deleteError ? (
+              <div role="alert" className="field-error">
+                {deleteError}
+              </div>
+            ) : null}
+
             <div className="dialog-footer" style={{ paddingInline: 0, paddingBottom: 0 }}>
-              <button type="button" className="btn" autoFocus onClick={() => setDeleteTarget(null)}>
-                Batal
-              </button>
               <button
                 type="button"
-                className="btn btn-danger"
-                onClick={async () => {
-                  await onDeleteProduct(deleteTarget.id);
-                  onNotify(`Produk "${deleteTarget.name}" dihapus.`);
-                  setDeleteTarget(null);
-                }}
+                className="btn"
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleteSaving}
               >
-                Hapus Produk
+                Batal
+              </button>
+              <button type="submit" className="btn btn-danger" disabled={deleteSaving}>
+                <Lock size={15} aria-hidden="true" />
+                {deleteSaving ? 'Memverifikasi...' : 'Verifikasi & Hapus Produk'}
               </button>
             </div>
-          </>
+          </form>
         ) : null}
       </Modal>
 
-      {/* Modal Kosongkan Katalog Contoh */}
+      {/* Modal Kosongkan Katalog Contoh (Owner Only + Password Verification) */}
       <Modal
         open={clearAllOpen}
         onClose={() => setClearAllOpen(false)}
-        title="Kosongkan Daftar Produk?"
+        title="Verifikasi Password untuk Kosongkan Katalog"
       >
-        <p style={{ margin: 0 }}>
-          Gunakan ini jika Anda sudah siap memasukkan daftar sepatu &amp; sendal asli milik Toko Bunda Aci dan ingin menghapus semua produk contoh.
-          Riwayat transaksi sebelumnya tetap aman di database.
-        </p>
-        <div className="dialog-footer" style={{ paddingInline: 0, paddingBottom: 0 }}>
-          <button type="button" className="btn" autoFocus onClick={() => setClearAllOpen(false)}>
-            Batal
-          </button>
-          <button
-            type="button"
-            className="btn btn-danger"
-            onClick={async () => {
-              await onClearSampleProducts();
-              setClearAllOpen(false);
-              onNotify('Semua produk di katalog telah dikosongkan.');
+        <form onSubmit={handleConfirmClearAll} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+          <p style={{ margin: 0 }}>
+            Gunakan ini jika Anda sudah siap memasukkan daftar sepatu &amp; sendal asli milik Toko Bunda Aci dan ingin menghapus semua produk contoh.
+            Riwayat transaksi sebelumnya tetap aman di database.
+          </p>
+
+          <OwnerPasswordField
+            value={clearPassword}
+            autoFocus
+            label="Password Pemilik Toko *"
+            onChange={(val) => {
+              setClearPassword(val);
+              setClearError('');
             }}
-          >
-            Kosongkan Produk
-          </button>
-        </div>
+          />
+
+          {clearError ? (
+            <div role="alert" className="field-error">
+              {clearError}
+            </div>
+          ) : null}
+
+          <div className="dialog-footer" style={{ paddingInline: 0, paddingBottom: 0 }}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setClearAllOpen(false)}
+              disabled={clearSaving}
+            >
+              Batal
+            </button>
+            <button type="submit" className="btn btn-danger" disabled={clearSaving}>
+              <Lock size={15} aria-hidden="true" />
+              {clearSaving ? 'Memverifikasi...' : 'Verifikasi & Kosongkan'}
+            </button>
+          </div>
+        </form>
       </Modal>
     </div>
   );

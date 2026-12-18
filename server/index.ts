@@ -610,13 +610,63 @@ export function createApp() {
     })
   );
 
+  const verifyOwnerActionPassword = async (
+    db: DbClient,
+    req: AuthenticatedRequest,
+    res: Response,
+    password: unknown,
+    actionLabel: string
+  ): Promise<boolean> => {
+    const cleanPass = String(password ?? '');
+    if (!cleanPass) {
+      res.status(400).json({
+        error: `Password pemilik wajib diisi untuk ${actionLabel}.`,
+      });
+      return false;
+    }
+
+    const userRow = await db.get<{ password_hash: string; role: string }>(
+      'SELECT password_hash, role FROM users WHERE id = ?',
+      [req.owner!.id]
+    );
+
+    if (!userRow || userRow.role !== 'owner') {
+      res.status(403).json({
+        error: 'Akses ditolak. Hanya Pemilik (Owner) yang dapat mengubah stok.',
+      });
+      return false;
+    }
+
+    if (!verifyPassword(cleanPass, userRow.password_hash)) {
+      res.status(403).json({
+        error: `Password pemilik salah. Proses ${actionLabel} dibatalkan.`,
+      });
+      return false;
+    }
+
+    return true;
+  };
+
   // ---- PRODUCTS ----
   app.post(
     '/api/products',
     requireAuth,
+    requireOwnerRoleOnly,
     asyncHandler(async (req, res) => {
       const db = await getDb();
-      const body = (req.body ?? {}) as Partial<Product>;
+      const body = (req.body ?? {}) as Partial<Product> & { password?: string };
+      if (
+        !(await verifyOwnerActionPassword(
+          db,
+          req,
+          res,
+          body.password,
+          body.id ? 'mengedit produk & stok' : 'menambah produk & stok'
+        ))
+      ) {
+        return;
+      }
+
       const sku = String(body.sku ?? '').trim().toUpperCase();
       const name = String(body.name ?? '').trim();
       const brand = String(body.brand ?? 'Bunda Aci Collection').trim();
@@ -672,8 +722,13 @@ export function createApp() {
   app.delete(
     '/api/products/:id',
     requireAuth,
+    requireOwnerRoleOnly,
     asyncHandler(async (req, res) => {
       const db = await getDb();
+      const { password } = (req.body ?? {}) as { password?: string };
+      if (!(await verifyOwnerActionPassword(db, req, res, password, 'menghapus produk'))) {
+        return;
+      }
       await db.run('DELETE FROM products WHERE id = ?', [String(req.params.id)]);
       res.json({ products: await getAllProducts(db) });
     })
@@ -682,8 +737,21 @@ export function createApp() {
   app.post(
     '/api/products/clear-samples',
     requireAuth,
-    asyncHandler(async (_req, res) => {
+    requireOwnerRoleOnly,
+    asyncHandler(async (req, res) => {
       const db = await getDb();
+      const { password } = (req.body ?? {}) as { password?: string };
+      if (
+        !(await verifyOwnerActionPassword(
+          db,
+          req,
+          res,
+          password,
+          'mengosongkan katalog produk'
+        ))
+      ) {
+        return;
+      }
       await db.run('DELETE FROM product_sizes');
       await db.run('DELETE FROM products');
       res.json({ products: [] });
@@ -693,14 +761,21 @@ export function createApp() {
   app.post(
     '/api/products/:id/adjust-stock',
     requireAuth,
+    requireOwnerRoleOnly,
     asyncHandler(async (req, res) => {
       const db = await getDb();
       const productId = String(req.params.id);
-      const { size, delta, reason } = (req.body ?? {}) as {
+      const { size, delta, reason, password } = (req.body ?? {}) as {
         size?: string;
         delta?: number;
         reason?: string;
+        password?: string;
       };
+
+      if (!(await verifyOwnerActionPassword(db, req, res, password, 'memodifikasi stok'))) {
+        return;
+      }
+
       const cleanSize = String(size ?? '').trim();
       const numDelta = Math.trunc(Number(delta ?? 0));
       if (!cleanSize || numDelta === 0) {

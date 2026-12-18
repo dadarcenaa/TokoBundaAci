@@ -195,6 +195,7 @@ export function App() {
 
           {activeTab === 'inventory' ? (
             <InventoryView
+              userRole={owner.role}
               products={products}
               adjustments={adjustments}
               settings={settings}

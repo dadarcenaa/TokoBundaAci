@@ -263,12 +263,13 @@ export function usePosStore() {
 
   const upsertProduct = useCallback(
     async (
-      draft: Omit<Product, 'id' | 'createdAt' | 'updatedAt'> & { id?: string }
+      draft: Omit<Product, 'id' | 'createdAt' | 'updatedAt'> & { id?: string },
+      password: string
     ): Promise<{ ok: true } | { ok: false; error: string }> => {
       try {
         const res = await apiJson<{ products: Product[] }>('/api/products', {
           method: 'POST',
-          body: JSON.stringify(draft),
+          body: JSON.stringify({ ...draft, password }),
         });
         setProducts(res.products);
         return { ok: true };
@@ -279,31 +280,71 @@ export function usePosStore() {
     []
   );
 
-  const deleteProduct = useCallback(async (productId: string) => {
-    const res = await apiJson<{ products: Product[] }>(`/api/products/${productId}`, {
-      method: 'DELETE',
-    });
-    setProducts(res.products);
-  }, []);
+  const deleteProduct = useCallback(
+    async (
+      productId: string,
+      password: string
+    ): Promise<{ ok: true } | { ok: false; error: string }> => {
+      try {
+        const res = await apiJson<{ products: Product[] }>(
+          `/api/products/${productId}`,
+          {
+            method: 'DELETE',
+            body: JSON.stringify({ password }),
+          }
+        );
+        setProducts(res.products);
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: (err as Error).message };
+      }
+    },
+    []
+  );
 
-  const clearSampleProducts = useCallback(async () => {
-    const res = await apiJson<{ products: Product[] }>('/api/products/clear-samples', {
-      method: 'POST',
-    });
-    setProducts(res.products);
-  }, []);
+  const clearSampleProducts = useCallback(
+    async (
+      password: string
+    ): Promise<{ ok: true } | { ok: false; error: string }> => {
+      try {
+        const res = await apiJson<{ products: Product[] }>(
+          '/api/products/clear-samples',
+          {
+            method: 'POST',
+            body: JSON.stringify({ password }),
+          }
+        );
+        setProducts(res.products);
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: (err as Error).message };
+      }
+    },
+    []
+  );
 
   const adjustStock = useCallback(
-    async (productId: string, size: string, delta: number, reason: string) => {
-      const res = await apiJson<{
-        products: Product[];
-        adjustments: StockAdjustment[];
-      }>(`/api/products/${productId}/adjust-stock`, {
-        method: 'POST',
-        body: JSON.stringify({ size, delta, reason }),
-      });
-      setProducts(res.products);
-      setAdjustments(res.adjustments);
+    async (
+      productId: string,
+      size: string,
+      delta: number,
+      reason: string,
+      password: string
+    ): Promise<{ ok: true } | { ok: false; error: string }> => {
+      try {
+        const res = await apiJson<{
+          products: Product[];
+          adjustments: StockAdjustment[];
+        }>(`/api/products/${productId}/adjust-stock`, {
+          method: 'POST',
+          body: JSON.stringify({ size, delta, reason, password }),
+        });
+        setProducts(res.products);
+        setAdjustments(res.adjustments);
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: (err as Error).message };
+      }
     },
     []
   );
