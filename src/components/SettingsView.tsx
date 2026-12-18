@@ -1,9 +1,26 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
-import { Download, KeyRound, Monitor, Moon, Sun, Upload } from 'lucide-react';
-import type { ColorSchemePreference, OwnerUser, StoreSettings } from '../types';
+import {
+  Download,
+  KeyRound,
+  Monitor,
+  Moon,
+  Plus,
+  Sun,
+  Trash2,
+  Upload,
+  Users,
+} from 'lucide-react';
+import type {
+  ColorSchemePreference,
+  ManagedUser,
+  OwnerUser,
+  StoreSettings,
+  UserRole,
+} from '../types';
 
 interface SettingsViewProps {
   owner: OwnerUser;
+  managedUsers: ManagedUser[];
   settings: StoreSettings;
   colorScheme: ColorSchemePreference;
   onUpdateSettings: (next: Partial<StoreSettings>) => Promise<void>;
@@ -13,6 +30,15 @@ interface SettingsViewProps {
     newDisplayName: string;
     newPassword?: string;
   }) => Promise<{ ok: true } | { ok: false; error: string }>;
+  onCreateUser: (payload: {
+    username: string;
+    displayName: string;
+    password: string;
+    role: UserRole;
+  }) => Promise<{ ok: true } | { ok: false; error: string }>;
+  onDeleteUser: (
+    userId: string
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
   onChangeColorScheme: (pref: ColorSchemePreference) => void;
   onExportBackup: () => Promise<string>;
   onImportBackup: (raw: string) => Promise<{ ok: true } | { ok: false; error: string }>;
@@ -21,10 +47,13 @@ interface SettingsViewProps {
 
 export function SettingsView({
   owner,
+  managedUsers,
   settings,
   colorScheme,
   onUpdateSettings,
   onUpdateOwnerAccount,
+  onCreateUser,
+  onDeleteUser,
   onChangeColorScheme,
   onExportBackup,
   onImportBackup,
@@ -38,6 +67,14 @@ export function SettingsView({
   const [newPassword, setNewPassword] = useState('');
   const [accountError, setAccountError] = useState('');
   const [savingAccount, setSavingAccount] = useState(false);
+
+  // Form tambah akun admin/pemilik (khusus Owner)
+  const [newUserUsername, setNewUserUsername] = useState('');
+  const [newUserDisplayName, setNewUserDisplayName] = useState('');
+  const [newUserPassword, setNewUserPassword] = useState('');
+  const [newUserRole, setNewUserRole] = useState<UserRole>('admin');
+  const [newUserError, setNewUserError] = useState('');
+  const [creatingUser, setCreatingUser] = useState(false);
 
   useEffect(() => {
     setForm(settings);
@@ -76,7 +113,40 @@ export function SettingsView({
 
     setCurrentPassword('');
     setNewPassword('');
-    onNotify('Akun & password pemilik toko berhasil diperbarui!');
+    onNotify('Akun & password berhasil diperbarui!');
+  };
+
+  const handleCreateUser = async (e: FormEvent) => {
+    e.preventDefault();
+    setNewUserError('');
+    setCreatingUser(true);
+    const res = await onCreateUser({
+      username: newUserUsername,
+      displayName: newUserDisplayName,
+      password: newUserPassword,
+      role: newUserRole,
+    });
+    setCreatingUser(false);
+
+    if (!res.ok) {
+      setNewUserError(res.error);
+      return;
+    }
+
+    setNewUserUsername('');
+    setNewUserDisplayName('');
+    setNewUserPassword('');
+    setNewUserRole('admin');
+    onNotify('Akun baru berhasil ditambahkan ke database!');
+  };
+
+  const handleDeleteUser = async (target: ManagedUser) => {
+    const res = await onDeleteUser(target.id);
+    if (!res.ok) {
+      onNotify(res.error);
+      return;
+    }
+    onNotify(`Akun "${target.username}" dihapus dari database.`);
   };
 
   const handleDownloadBackup = async () => {
@@ -101,7 +171,7 @@ export function SettingsView({
       if (!res.ok) {
         onNotify(res.error);
       } else {
-        onNotify('Data backup berhasil dipulihkan ke database SQLite!');
+        onNotify('Data backup berhasil dipulihkan ke database Turso!');
       }
     };
     reader.readAsText(file);
@@ -111,22 +181,27 @@ export function SettingsView({
   return (
     <div style={{ maxWidth: '820px', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
       <div>
-        <h1 className="section-title">Pengaturan Toko, Akun Pemilik &amp; Database</h1>
+        <h1 className="section-title">Pengaturan Toko, Akun &amp; Database</h1>
         <p style={{ margin: '0.2rem 0 0', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
-          Sesuaikan profil toko pada struk, keamanan login pemilik, tema tampilan, dan cadangan database.
+          Sesuaikan profil toko pada struk, akun login (Pemilik &amp; Admin), tema tampilan, dan cadangan database.
         </p>
       </div>
 
-      {/* Akun Pemilik (Login & Password) */}
+      {/* Akun yang Sedang Login */}
       <form
         className="card"
         style={{ padding: '1.15rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}
         onSubmit={handleSubmitAccount}
       >
-        <h2 style={{ margin: 0, fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-          <KeyRound size={18} aria-hidden="true" />
-          Akun Pemilik Toko (Login Sistem)
-        </h2>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+          <h2 style={{ margin: 0, fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+            <KeyRound size={18} aria-hidden="true" />
+            Akun Saya (Login Sistem)
+          </h2>
+          <span className={`badge ${owner.role === 'owner' ? 'badge-warning' : 'badge-info'}`}>
+            Role: {owner.role === 'owner' ? 'Pemilik (Owner)' : 'Admin'}
+          </span>
+        </div>
 
         <div className="form-grid">
           <div className="field">
@@ -144,7 +219,7 @@ export function SettingsView({
             />
           </div>
           <div className="field">
-            <label htmlFor="acc-display">Nama Tampilan Pemilik *</label>
+            <label htmlFor="acc-display">Nama Tampilan *</label>
             <input
               id="acc-display"
               type="text"
@@ -196,10 +271,158 @@ export function SettingsView({
 
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
           <button type="submit" className="btn btn-primary" disabled={savingAccount}>
-            {savingAccount ? 'Menyimpan...' : 'Perbarui Akun Pemilik'}
+            {savingAccount ? 'Menyimpan...' : 'Perbarui Akun Saya'}
           </button>
         </div>
       </form>
+
+      {/* Manajemen Akun Admin & Pemilik (Khusus Owner) */}
+      {owner.role === 'owner' ? (
+        <section
+          className="card"
+          style={{ padding: '1.15rem', display: 'flex', flexDirection: 'column', gap: '0.9rem' }}
+          aria-label="Kelola Akun Admin dan Pemilik"
+        >
+          <h2 style={{ margin: 0, fontSize: '1.05rem', display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+            <Users size={18} aria-hidden="true" />
+            Kelola Akun Admin &amp; Pemilik di Database
+          </h2>
+
+          <form onSubmit={handleCreateUser} style={{ display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
+            <div className="form-grid">
+              <div className="field">
+                <label htmlFor="new-u-username">Username Baru *</label>
+                <input
+                  id="new-u-username"
+                  type="text"
+                  required
+                  autoCorrect="off"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  value={newUserUsername}
+                  onChange={(e) => {
+                    setNewUserUsername(e.target.value);
+                    setNewUserError('');
+                  }}
+                  placeholder="Mis. admin2"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="new-u-display">Nama Tampilan *</label>
+                <input
+                  id="new-u-display"
+                  type="text"
+                  required
+                  value={newUserDisplayName}
+                  onChange={(e) => {
+                    setNewUserDisplayName(e.target.value);
+                    setNewUserError('');
+                  }}
+                  placeholder="Mis. Admin Kasir"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="new-u-role">Role *</label>
+                <select
+                  id="new-u-role"
+                  value={newUserRole}
+                  onChange={(e) => setNewUserRole(e.target.value as UserRole)}
+                >
+                  <option value="admin">Admin</option>
+                  <option value="owner">Pemilik (Owner)</option>
+                </select>
+              </div>
+              <div className="field">
+                <label htmlFor="new-u-pass">Password (min. 6 karakter) *</label>
+                <input
+                  id="new-u-pass"
+                  type="password"
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={newUserPassword}
+                  onChange={(e) => {
+                    setNewUserPassword(e.target.value);
+                    setNewUserError('');
+                  }}
+                  placeholder="Minimal 6 karakter"
+                />
+              </div>
+            </div>
+
+            {newUserError ? (
+              <div role="alert" className="field-error">
+                {newUserError}
+              </div>
+            ) : null}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button type="submit" className="btn btn-primary" disabled={creatingUser}>
+                <Plus size={16} aria-hidden="true" />
+                {creatingUser ? 'Menambahkan...' : 'Tambah Akun'}
+              </button>
+            </div>
+          </form>
+
+          <div
+            tabIndex={0}
+            role="region"
+            aria-labelledby="users-table-caption"
+            className="table-wrapper"
+          >
+            <table className="data-table">
+              <caption id="users-table-caption">
+                Daftar Akun Terdaftar ({managedUsers.length})
+              </caption>
+              <thead>
+                <tr>
+                  <th scope="col">Username</th>
+                  <th scope="col">Nama Tampilan</th>
+                  <th scope="col">Role</th>
+                  <th scope="col">Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {managedUsers.map((u) => (
+                  <tr key={u.id}>
+                    <th scope="row">
+                      <code>{u.username}</code>
+                    </th>
+                    <td data-label="Nama">{u.displayName}</td>
+                    <td data-label="Role">
+                      <span
+                        className={`badge ${
+                          u.role === 'owner' ? 'badge-warning' : 'badge-info'
+                        }`}
+                      >
+                        {u.role === 'owner' ? 'Pemilik (owner)' : 'Admin (admin)'}
+                      </span>
+                    </td>
+                    <td data-label="Aksi">
+                      {u.id === owner.id ? (
+                        <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                          Sedang login
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-ghost"
+                          style={{ color: 'var(--danger)' }}
+                          onClick={() => handleDeleteUser(u)}
+                          aria-label={`Hapus akun ${u.username}`}
+                        >
+                          <Trash2 size={15} aria-hidden="true" />
+                          Hapus
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
 
       {/* Identitas Toko & Struk */}
       <form

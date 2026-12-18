@@ -145,11 +145,17 @@ export interface StoreSettings {
   lowStockThreshold: number;
 }
 
+export type UserRole = 'owner' | 'admin';
+
 export interface OwnerUser {
   id: string;
   username: string;
   displayName: string;
-  role: 'owner';
+  role: UserRole;
+}
+
+export interface ManagedUser extends OwnerUser {
+  createdAt: string;
 }
 
 export type ColorSchemePreference = 'system' | 'light' | 'dark';

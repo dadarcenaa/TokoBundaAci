@@ -523,7 +523,7 @@ export function CashFlowView({
 
             <div className="field">
               <label htmlFor="delete-exp-password">
-                Masukkan Password Pemilik Toko *
+                Masukkan Password Akun Anda *
               </label>
               <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                 <input
@@ -537,7 +537,7 @@ export function CashFlowView({
                     setDeletePassword(e.target.value);
                     setDeleteError('');
                   }}
-                  placeholder="Password pemilik toko"
+                  placeholder="Password akun login Anda"
                   style={{ width: '100%', paddingInlineEnd: '3rem' }}
                 />
                 <button

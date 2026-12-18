@@ -9,12 +9,14 @@ import type {
   ColorSchemePreference,
   ExpenseCategory,
   HeldOrder,
+  ManagedUser,
   OwnerUser,
   PaymentMethod,
   Product,
   StockAdjustment,
   StoreSettings,
   Transaction,
+  UserRole,
 } from '../types';
 
 const COLOR_SCHEME_KEY = 'bunda_aci_color_scheme';
@@ -76,10 +78,12 @@ interface BootstrapResponse {
   adjustments: StockAdjustment[];
   cashExpenses: CashExpense[];
   settings: StoreSettings;
+  users?: ManagedUser[];
 }
 
 export function usePosStore() {
   const [owner, setOwner] = useState<OwnerUser | null>(null);
+  const [managedUsers, setManagedUsers] = useState<ManagedUser[]>([]);
   const [authLoading, setAuthLoading] = useState(true);
   const [dataLoading, setDataLoading] = useState(false);
 
@@ -104,6 +108,7 @@ export function usePosStore() {
       setAdjustments(data.adjustments);
       setCashExpenses(data.cashExpenses);
       setSettings(data.settings);
+      setManagedUsers(data.users ?? []);
     } finally {
       setDataLoading(false);
     }
@@ -188,6 +193,7 @@ export function usePosStore() {
       // Ignore
     }
     setOwner(null);
+    setManagedUsers([]);
     setProducts([]);
     setTransactions([]);
     setHeldOrders([]);
@@ -208,6 +214,45 @@ export function usePosStore() {
           body: JSON.stringify(payload),
         });
         setOwner(res.user);
+        setManagedUsers((prev) =>
+          prev.map((u) => (u.id === res.user.id ? { ...u, ...res.user } : u))
+        );
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: (err as Error).message };
+      }
+    },
+    []
+  );
+
+  const createManagedUser = useCallback(
+    async (payload: {
+      username: string;
+      displayName: string;
+      password: string;
+      role: UserRole;
+    }): Promise<{ ok: true } | { ok: false; error: string }> => {
+      try {
+        const res = await apiJson<{ users: ManagedUser[] }>('/api/users', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        setManagedUsers(res.users);
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: (err as Error).message };
+      }
+    },
+    []
+  );
+
+  const deleteManagedUser = useCallback(
+    async (userId: string): Promise<{ ok: true } | { ok: false; error: string }> => {
+      try {
+        const res = await apiJson<{ users: ManagedUser[] }>(`/api/users/${userId}`, {
+          method: 'DELETE',
+        });
+        setManagedUsers(res.users);
         return { ok: true };
       } catch (err) {
         return { ok: false, error: (err as Error).message };
@@ -425,6 +470,7 @@ export function usePosStore() {
 
   return {
     owner,
+    managedUsers,
     authLoading,
     dataLoading,
     products,
@@ -438,6 +484,8 @@ export function usePosStore() {
     login,
     logout,
     updateOwnerAccount,
+    createManagedUser,
+    deleteManagedUser,
     upsertProduct,
     deleteProduct,
     clearSampleProducts,

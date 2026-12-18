@@ -9,6 +9,7 @@ import {
   getSessionUser,
   hashPassword,
   requireOwnerAuth,
+  requireOwnerRoleOnly,
   setSessionCookie,
   verifyPassword,
   type AuthenticatedRequest,
@@ -20,6 +21,7 @@ import type {
   CashSource,
   ExpenseCategory,
   HeldOrder,
+  ManagedUser,
   PaymentMethod,
   Product,
   ProductCategory,
@@ -27,10 +29,28 @@ import type {
   StoreSettings,
   Transaction,
   TransactionItem,
+  UserRole,
 } from '../src/types.js';
 
 function genId(prefix: string): string {
   return `${prefix}-${randomUUID().slice(0, 8)}`;
+}
+
+async function getAllManagedUsers(db: DbClient): Promise<ManagedUser[]> {
+  const rows = await db.all<{
+    id: string;
+    username: string;
+    display_name: string;
+    role: string;
+    created_at: string;
+  }>('SELECT id, username, display_name, role, created_at FROM users ORDER BY created_at ASC');
+  return rows.map((r) => ({
+    id: r.id,
+    username: r.username,
+    displayName: r.display_name,
+    role: r.role === 'admin' ? 'admin' : 'owner',
+    createdAt: r.created_at,
+  }));
 }
 
 async function getAllSettings(db: DbClient): Promise<StoreSettings> {
@@ -344,7 +364,7 @@ export function createApp() {
         username: string;
         display_name: string;
         password_hash: string;
-        role: 'owner';
+        role: string;
       }>(
         'SELECT id, username, display_name, password_hash, role FROM users WHERE lower(username) = ?',
         [cleanUser]
@@ -356,6 +376,8 @@ export function createApp() {
         return;
       }
 
+      const normalizedRole: UserRole = row.role === 'admin' ? 'admin' : 'owner';
+
       loginAttempts.delete(ip);
       const { token } = await createSession(db, row.id);
       setSessionCookie(req, res, token);
@@ -364,7 +386,7 @@ export function createApp() {
           id: row.id,
           username: row.username,
           displayName: row.display_name,
-          role: row.role,
+          role: normalizedRole,
         },
       });
     })
@@ -402,7 +424,8 @@ export function createApp() {
         username: string;
         display_name: string;
         password_hash: string;
-      }>('SELECT id, username, display_name, password_hash FROM users WHERE id = ?', [
+        role: string;
+      }>('SELECT id, username, display_name, password_hash, role FROM users WHERE id = ?', [
         owner.id,
       ]);
 
@@ -415,6 +438,15 @@ export function createApp() {
       const nextDisplayName = String(newDisplayName ?? row.display_name).trim();
       if (!nextUsername || !nextDisplayName) {
         res.status(400).json({ error: 'Username dan nama tampilan tidak boleh kosong.' });
+        return;
+      }
+
+      const dup = await db.get<{ id: string }>(
+        'SELECT id FROM users WHERE lower(username) = ? AND id != ?',
+        [nextUsername, owner.id]
+      );
+      if (dup) {
+        res.status(400).json({ error: 'Username sudah dipakai akun lain.' });
         return;
       }
 
@@ -432,14 +464,121 @@ export function createApp() {
         [nextUsername, nextDisplayName, nextHash, owner.id]
       );
 
+      const normalizedRole: UserRole = row.role === 'admin' ? 'admin' : 'owner';
+
       res.json({
         user: {
           id: owner.id,
           username: nextUsername,
           displayName: nextDisplayName,
-          role: 'owner',
+          role: normalizedRole,
         },
       });
+    })
+  );
+
+  // ---- USER & ROLE MANAGEMENT (OWNER ONLY) ----
+  app.get(
+    '/api/users',
+    requireAuth,
+    requireOwnerRoleOnly,
+    asyncHandler(async (_req, res) => {
+      const db = await getDb();
+      res.json({ users: await getAllManagedUsers(db) });
+    })
+  );
+
+  app.post(
+    '/api/users',
+    requireAuth,
+    requireOwnerRoleOnly,
+    asyncHandler(async (req, res) => {
+      const db = await getDb();
+      const { username, displayName, password, role } = (req.body ?? {}) as {
+        username?: string;
+        displayName?: string;
+        password?: string;
+        role?: string;
+      };
+
+      const cleanUsername = String(username ?? '').trim().toLowerCase();
+      const cleanDisplay = String(displayName ?? '').trim();
+      const cleanPass = String(password ?? '');
+      const cleanRole: UserRole = role === 'owner' ? 'owner' : 'admin';
+
+      if (!cleanUsername || !cleanDisplay) {
+        res.status(400).json({ error: 'Username dan nama tampilan wajib diisi.' });
+        return;
+      }
+      if (!/^[a-z0-9._-]{3,32}$/.test(cleanUsername)) {
+        res.status(400).json({
+          error: 'Username minimal 3 karakter (hanya huruf kecil, angka, titik, _ atau -).',
+        });
+        return;
+      }
+      if (cleanPass.length < 6) {
+        res.status(400).json({ error: 'Password akun minimal 6 karakter.' });
+        return;
+      }
+
+      const existing = await db.get<{ id: string }>(
+        'SELECT id FROM users WHERE lower(username) = ?',
+        [cleanUsername]
+      );
+      if (existing) {
+        res.status(400).json({ error: `Username "${cleanUsername}" sudah terdaftar.` });
+        return;
+      }
+
+      await db.run(
+        `INSERT INTO users (id, username, display_name, password_hash, role, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        [
+          genId('usr'),
+          cleanUsername,
+          cleanDisplay,
+          hashPassword(cleanPass),
+          cleanRole,
+          new Date().toISOString(),
+        ]
+      );
+
+      res.json({ users: await getAllManagedUsers(db) });
+    })
+  );
+
+  app.delete(
+    '/api/users/:id',
+    requireAuth,
+    requireOwnerRoleOnly,
+    asyncHandler(async (req, res) => {
+      const db = await getDb();
+      const targetId = String(req.params.id);
+      if (targetId === req.owner?.id) {
+        res.status(400).json({ error: 'Tidak dapat menghapus akun yang sedang aktif login.' });
+        return;
+      }
+
+      const target = await db.get<{ id: string; role: string }>(
+        'SELECT id, role FROM users WHERE id = ?',
+        [targetId]
+      );
+      if (!target) {
+        res.status(404).json({ error: 'Akun pengguna tidak ditemukan.' });
+        return;
+      }
+      if (target.role === 'owner') {
+        const ownerCnt = (await db.get<{ cnt: number }>(
+          "SELECT COUNT(*) AS cnt FROM users WHERE role = 'owner'"
+        )) ?? { cnt: 0 };
+        if (Number(ownerCnt.cnt) <= 1) {
+          res.status(400).json({ error: 'Minimal harus ada 1 akun Pemilik (Owner).' });
+          return;
+        }
+      }
+
+      await db.run('DELETE FROM users WHERE id = ?', [targetId]);
+      res.json({ users: await getAllManagedUsers(db) });
     })
   );
 
@@ -447,9 +586,9 @@ export function createApp() {
   app.get(
     '/api/bootstrap',
     requireAuth,
-    asyncHandler(async (_req, res) => {
+    asyncHandler(async (req, res) => {
       const db = await getDb();
-      const [products, transactions, heldOrders, adjustments, cashExpenses, settings] =
+      const [products, transactions, heldOrders, adjustments, cashExpenses, settings, users] =
         await Promise.all([
           getAllProducts(db),
           getAllTransactions(db),
@@ -457,6 +596,7 @@ export function createApp() {
           getAllAdjustments(db),
           getAllCashExpenses(db),
           getAllSettings(db),
+          req.owner?.role === 'owner' ? getAllManagedUsers(db) : Promise.resolve([]),
         ]);
       res.json({
         products,
@@ -465,6 +605,7 @@ export function createApp() {
         adjustments,
         cashExpenses,
         settings,
+        users,
       });
     })
   );
@@ -1037,7 +1178,7 @@ export function createApp() {
 
       if (!cleanPass) {
         res.status(400).json({
-          error: 'Password pemilik wajib diisi untuk menghapus riwayat kas saldo.',
+          error: 'Password akun wajib diisi untuk menghapus riwayat kas saldo.',
         });
         return;
       }
@@ -1049,7 +1190,7 @@ export function createApp() {
 
       if (!userRow || !verifyPassword(cleanPass, userRow.password_hash)) {
         res.status(403).json({
-          error: 'Password pemilik salah. Penghapusan riwayat kas dibatalkan.',
+          error: 'Password akun salah. Penghapusan riwayat kas dibatalkan.',
         });
         return;
       }

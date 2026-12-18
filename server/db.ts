@@ -236,7 +236,7 @@ async function seedInitialData(db: DbClient): Promise<void> {
   const nowIso = new Date().toISOString();
   const hoursAgo = (h: number) => new Date(Date.now() - h * 3600 * 1000).toISOString();
 
-  // 1. Seed default owner account if none exists
+  // 1. Seed default owner & admin accounts
   const userCount = (await db.get<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM users')) ?? {
     cnt: 0,
   };
@@ -245,6 +245,27 @@ async function seedInitialData(db: DbClient): Promise<void> {
       `INSERT INTO users (id, username, display_name, password_hash, role, created_at)
        VALUES (?, ?, ?, ?, 'owner', ?)`,
       ['usr-owner-1', 'bundaaci', 'Bunda Aci (Pemilik)', hashPassword('bundaaci123'), nowIso]
+    );
+  }
+
+  // Ensure default admin account is seeded once (even on existing databases)
+  const adminSeedFlag = await db.get<{ value: string }>(
+    "SELECT value FROM settings WHERE key = 'adminSeeded'"
+  );
+  if (!adminSeedFlag) {
+    const adminExists = await db.get<{ id: string }>(
+      "SELECT id FROM users WHERE role = 'admin' OR lower(username) = 'admin' LIMIT 1"
+    );
+    if (!adminExists) {
+      await db.run(
+        `INSERT INTO users (id, username, display_name, password_hash, role, created_at)
+         VALUES (?, ?, ?, ?, 'admin', ?)`,
+        ['usr-admin-1', 'admin', 'Admin Toko', hashPassword('admin123'), nowIso]
+      );
+    }
+    await db.run(
+      `INSERT INTO settings (key, value) VALUES ('adminSeeded', '1')
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`
     );
   }
 

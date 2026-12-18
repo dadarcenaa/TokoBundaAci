@@ -1,5 +1,6 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
+import type { UserRole } from '../src/types.js';
 import type { DbClient } from './db.js';
 
 export const SESSION_COOKIE_NAME = 'bunda_aci_session';
@@ -84,7 +85,7 @@ export interface AuthenticatedUser {
   id: string;
   username: string;
   displayName: string;
-  role: 'owner';
+  role: UserRole;
 }
 
 export interface AuthenticatedRequest extends Request {
@@ -104,7 +105,7 @@ export async function getSessionUser(
     id: string;
     username: string;
     display_name: string;
-    role: 'owner';
+    role: string;
     expires_at: string;
   }>(
     `SELECT u.id, u.username, u.display_name, u.role, s.expires_at
@@ -120,13 +121,15 @@ export async function getSessionUser(
     return null;
   }
 
+  const normalizedRole: UserRole = row.role === 'admin' ? 'admin' : 'owner';
+
   return {
     token,
     user: {
       id: row.id,
       username: row.username,
       displayName: row.display_name,
-      role: row.role,
+      role: normalizedRole,
     },
   };
 }
@@ -138,7 +141,7 @@ export function requireOwnerAuth(getDb: () => Promise<DbClient>) {
       const auth = await getSessionUser(db, req);
       if (!auth) {
         res.status(401).json({
-          error: 'Sesi berakhir atau belum login. Silakan masuk sebagai pemilik toko.',
+          error: 'Sesi berakhir atau belum login. Silakan masuk sebagai pemilik atau admin.',
         });
         return;
       }
@@ -149,4 +152,18 @@ export function requireOwnerAuth(getDb: () => Promise<DbClient>) {
       next(err);
     }
   };
+}
+
+export function requireOwnerRoleOnly(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): void {
+  if (!req.owner || req.owner.role !== 'owner') {
+    res.status(403).json({
+      error: 'Akses ditolak. Fitur ini hanya untuk Pemilik Toko (Owner).',
+    });
+    return;
+  }
+  next();
 }

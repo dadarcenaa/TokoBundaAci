@@ -24,6 +24,7 @@ import { ReceiptView } from './components/ReceiptView';
 export function App() {
   const {
     owner,
+    managedUsers,
     authLoading,
     dataLoading,
     products,
@@ -37,6 +38,8 @@ export function App() {
     login,
     logout,
     updateOwnerAccount,
+    createManagedUser,
+    deleteManagedUser,
     upsertProduct,
     deleteProduct,
     clearSampleProducts,
@@ -161,7 +164,7 @@ export function App() {
             <div className="topbar-meta">
               <span className="cashier-pill">
                 <UserCheck size={16} aria-hidden="true" />
-                {owner.displayName}
+                {owner.displayName} ({owner.role === 'admin' ? 'Admin' : 'Pemilik'})
               </span>
               <button
                 type="button"
@@ -238,10 +241,13 @@ export function App() {
           {activeTab === 'settings' ? (
             <SettingsView
               owner={owner}
+              managedUsers={managedUsers}
               settings={settings}
               colorScheme={colorScheme}
               onUpdateSettings={updateSettings}
               onUpdateOwnerAccount={updateOwnerAccount}
+              onCreateUser={createManagedUser}
+              onDeleteUser={deleteManagedUser}
               onChangeColorScheme={setColorScheme}
               onExportBackup={exportBackupJson}
               onImportBackup={importBackupJson}

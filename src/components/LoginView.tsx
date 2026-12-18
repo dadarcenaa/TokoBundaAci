@@ -38,14 +38,14 @@ export function LoginView({ onLogin }: LoginViewProps) {
               POS Bunda Aci
             </h1>
             <p style={{ margin: '0.15rem 0 0', fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-              Akses Khusus Pemilik Toko Sepatu &amp; Sendal
+              Login Pemilik &amp; Admin Toko Sepatu &amp; Sendal
             </p>
           </div>
         </div>
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
           <div className="field">
-            <label htmlFor="login-username">Username Pemilik</label>
+            <label htmlFor="login-username">Username (Pemilik / Admin)</label>
             <input
               id="login-username"
               name="username"
@@ -57,7 +57,7 @@ export function LoginView({ onLogin }: LoginViewProps) {
               spellCheck={false}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="Masukkan username pemilik"
+              placeholder="Masukkan username pemilik atau admin"
               autoFocus
             />
           </div>
@@ -121,12 +121,15 @@ export function LoginView({ onLogin }: LoginViewProps) {
             color: 'var(--text-secondary)',
           }}
         >
-          <strong>Info Login Awal Pemilik:</strong>
+          <strong>Info Akun Awal Sistem:</strong>
           <div>
-            Username: <code>bundaaci</code> &bull; Password: <code>bundaaci123</code>
+            Pemilik (Owner): <code>bundaaci</code> / <code>bundaaci123</code>
+          </div>
+          <div>
+            Admin Toko: <code>admin</code> / <code>admin123</code>
           </div>
           <div style={{ marginTop: '0.2rem', color: 'var(--text-muted)' }}>
-            Anda dapat mengganti username dan password kapan saja di menu <strong>Pengaturan &rarr; Akun Pemilik</strong>.
+            Username &amp; password dapat diubah di menu <strong>Pengaturan</strong>.
           </div>
         </div>
       </div>
