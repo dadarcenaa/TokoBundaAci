@@ -875,6 +875,34 @@ export function createApp() {
       await db.transaction(async (tx) => {
         const trxItems: TransactionItem[] = [];
         for (const item of items) {
+          if (item.isManual) {
+            const name = String(item.name ?? '').trim();
+            const unitPrice = Math.max(0, Math.round(Number(item.unitPrice ?? 0)));
+            const qty = Math.max(1, Math.round(Number(item.qty ?? 1)));
+            const discountPerUnit = Math.max(
+              0,
+              Math.min(unitPrice, Math.round(Number(item.discountPerUnit ?? 0)))
+            );
+            if (!name || unitPrice <= 0) {
+              validationError = 'Produk input manual harus memiliki nama dan harga jual.';
+              throw new Error('VALIDATION');
+            }
+            const netUnit = Math.max(0, unitPrice - discountPerUnit);
+            trxItems.push({
+              productId: '',
+              sku: String(item.sku ?? '').trim(),
+              name,
+              color: '-',
+              size: String(item.size ?? '-').trim() || '-',
+              costPrice: 0,
+              unitPrice,
+              discountPerUnit,
+              qty,
+              subtotal: netUnit * qty,
+            });
+            continue;
+          }
+
           const prod = await tx.get<{
             id: string;
             name: string;
@@ -1052,6 +1080,12 @@ export function createApp() {
         res.status(400).json({ error: 'Ukuran baru sama dengan ukuran sebelumnya.' });
         return;
       }
+      if (!targetItem.productId) {
+        res.status(400).json({
+          error: 'Produk input manual tidak memiliki stok dan tidak dapat ditukar ukuran.',
+        });
+        return;
+      }
 
       const newSizeRow = await db.get<{ stock: number }>(
         'SELECT stock FROM product_sizes WHERE product_id = ? AND size = ?',
@@ -1132,6 +1166,7 @@ export function createApp() {
 
       await db.transaction(async (tx) => {
         for (const item of trx.items) {
+          if (!item.productId) continue;
           await tx.run(
             `INSERT INTO product_sizes (product_id, size, stock) VALUES (?, ?, ?)
              ON CONFLICT(product_id, size) DO UPDATE SET stock = stock + excluded.stock`,

@@ -42,6 +42,7 @@ export interface CartItem {
   unitPrice: number;
   discountPerUnit: number;
   qty: number;
+  isManual?: boolean;
 }
 
 export type PaymentMethod = 'Tunai' | 'QRIS' | 'Transfer Bank' | 'Kartu Debit';

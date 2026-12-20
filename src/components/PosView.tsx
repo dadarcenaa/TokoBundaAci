@@ -66,6 +66,13 @@ export function PosView({
   const [orderDiscount, setOrderDiscount] = useState(0);
 
   const [pickingProduct, setPickingProduct] = useState<Product | null>(null);
+  const [manualModalOpen, setManualModalOpen] = useState(false);
+  const [manualName, setManualName] = useState('');
+  const [manualSku, setManualSku] = useState('');
+  const [manualSize, setManualSize] = useState('');
+  const [manualPrice, setManualPrice] = useState('');
+  const [manualQty, setManualQty] = useState('1');
+  const [manualError, setManualError] = useState('');
   const [heldModalOpen, setHeldModalOpen] = useState(false);
 
   // Checkout Modal State
@@ -168,9 +175,56 @@ export function PosView({
     }
   };
 
+  const resetManualForm = () => {
+    setManualName('');
+    setManualSku('');
+    setManualSize('');
+    setManualPrice('');
+    setManualQty('1');
+    setManualError('');
+  };
+
+  const handleAddManualProduct = (e: FormEvent) => {
+    e.preventDefault();
+    const name = manualName.trim();
+    const unitPrice = Number(manualPrice.replace(/\D/g, '')) || 0;
+    const qty = Math.max(1, Math.round(Number(manualQty) || 1));
+
+    if (!name) {
+      setManualError('Nama produk wajib diisi.');
+      return;
+    }
+    if (unitPrice <= 0) {
+      setManualError('Harga jual harus lebih dari 0.');
+      return;
+    }
+
+    const manualId = `manual-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    setCart((prev) => [
+      ...prev,
+      {
+        productId: manualId,
+        sku: manualSku.trim().toUpperCase(),
+        name,
+        category: 'Sepatu Sekolah',
+        color: '-',
+        size: manualSize.trim() || '-',
+        costPrice: 0,
+        unitPrice,
+        discountPerUnit: 0,
+        qty,
+        isManual: true,
+      },
+    ]);
+    setManualModalOpen(false);
+    resetManualForm();
+    onNotify('Produk input manual ditambahkan ke keranjang.');
+  };
+
   const updateCartQty = (productId: string, size: string, delta: number) => {
     const product = products.find((p) => p.id === productId);
-    const maxStock = product?.sizes[size] ?? 0;
+    const currentItem = cart.find((item) => item.productId === productId && item.size === size);
+    const maxStock = currentItem?.isManual ? Number.POSITIVE_INFINITY : product?.sizes[size] ?? 0;
     setCart((prev) =>
       prev
         .map((item) => {
@@ -338,6 +392,17 @@ export function PosView({
                   spellCheck={false}
                 />
               </div>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => {
+                  resetManualForm();
+                  setManualModalOpen(true);
+                }}
+              >
+                <Plus size={18} aria-hidden="true" />
+                Input Produk
+              </button>
               {heldOrders.length > 0 ? (
                 <button
                   type="button"
@@ -630,6 +695,78 @@ export function PosView({
           </div>
         </div>
       </aside>
+
+      {/* Modal Input Produk Manual */}
+      <Modal
+        open={manualModalOpen}
+        onClose={() => setManualModalOpen(false)}
+        title="Input Produk yang Dijual"
+      >
+        <form onSubmit={handleAddManualProduct} className="dialog-body" style={{ padding: 0 }}>
+          <div className="form-grid">
+            <div className="field" style={{ gridColumn: '1 / -1' }}>
+              <label htmlFor="manual-name">Nama Produk *</label>
+              <input
+                id="manual-name"
+                value={manualName}
+                onChange={(e) => setManualName(e.target.value)}
+                placeholder="Contoh: Sepatu olahraga custom"
+                autoFocus
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="manual-sku">SKU / Kode (opsional)</label>
+              <input
+                id="manual-sku"
+                value={manualSku}
+                onChange={(e) => setManualSku(e.target.value)}
+                placeholder="Mis. SND-001"
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="manual-size">Ukuran (opsional)</label>
+              <input
+                id="manual-size"
+                value={manualSize}
+                onChange={(e) => setManualSize(e.target.value)}
+                placeholder="Mis. 38 atau All Size"
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="manual-price">Harga Jual *</label>
+              <input
+                id="manual-price"
+                type="text"
+                inputMode="numeric"
+                value={manualPrice}
+                onChange={(e) =>
+                  setManualPrice(e.target.value.replace(/\D/g, ''))
+                }
+                placeholder="0"
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="manual-qty">Jumlah</label>
+              <input
+                id="manual-qty"
+                type="number"
+                min="1"
+                value={manualQty}
+                onChange={(e) => setManualQty(e.target.value)}
+              />
+            </div>
+          </div>
+          {manualError ? <div className="field-error">{manualError}</div> : null}
+          <div className="dialog-footer" style={{ paddingInline: 0 }}>
+            <button type="button" className="btn" onClick={() => setManualModalOpen(false)}>
+              Batal
+            </button>
+            <button type="submit" className="btn btn-primary">
+              Tambah ke Keranjang
+            </button>
+          </div>
+        </form>
+      </Modal>
 
       {/* Modal Pilih Ukuran */}
       <Modal
